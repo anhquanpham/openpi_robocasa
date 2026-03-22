@@ -1,10 +1,13 @@
 import os
 
-import pynvml
 import pytest
 
 
 def set_jax_cpu_backend_if_no_gpu() -> None:
+    try:
+        import pynvml
+    except ImportError:
+        return
     try:
         pynvml.nvmlInit()
         pynvml.nvmlShutdown()

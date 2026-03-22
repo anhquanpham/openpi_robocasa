@@ -8,7 +8,7 @@ from openpi.models import model as _model
 
 
 def make_robocasa_example() -> dict:
-    """Creates a random input example for the Libero policy."""
+    """Creates a random input example for the RoboCasa policy."""
     return {
         "observation/state": np.random.rand(16),
         "observation/image": np.random.randint(256, size=(224, 224, 3), dtype=np.uint8),
@@ -45,7 +45,7 @@ class RobocasaInputs(transforms.DataTransformFn):
 
     def __call__(self, data: dict) -> dict:
         # We only mask padding for pi0 model, not pi0-FAST. Do not change this for your own dataset.
-        mask_padding = self.model_type == _model.ModelType.PI0
+        mask_padding = self.model_type in (_model.ModelType.PI0, _model.ModelType.PI05)
 
         # We pad the proprioceptive input to the action dimension of the model.
         # For pi0-FAST, we don't pad the state. For Libero, we don't need to differentiate
