@@ -1,0 +1,50 @@
+# @package _global_.guidance_config
+guidance_types: ["waypoint"]
+guidance_factor: 0.22
+use_subtask_monitor: false 
+init_steps: 5
+enable_sam2_segmenter: false
+max_guide_length: 2.5
+clip_percentile: 95
+min_similarity_threshold: 0.8
+clip_kernel: 1 ## expanding the kernel
+freezing_zone_threshold: 0.15
+exit_freezing_zone_threshold: 0.15
+use_freeze_zone: true
+target_vlm_subtask: null
+num_guided: 10
+stop_grad: false
+enable_guidance_tasks: null
+clip_feature_type: "object"
+progress_tracker_img_keys: ["left_image", "wrist_image"]
+feed_gripper_position: false
+always_true_when_exit_freezing_zone: true
+always_close_post_traj: false
+
+
+subtask_clip_percentile: 90
+# subtask_min_similarity_threshold: null
+subtask_min_similarity_threshold: 0.85
+subtask_clip_kernel: 11 ## expanding the kernel
+target_collision_subtask: null
+extra_config:
+  waypoints_type: "3d"
+  waypoints_3d_path: "debug/trajectory/trajectory_final_xyz.npy" # "debug/trajectory/upper_drawer_world.npy"
+  ## Elon 
+  # waypoints_u: [190]
+  # waypoints_v: [31]
+  ## Jensen
+  waypoints_u: [321]
+  waypoints_v: [118]
+  threshold_distance: [0.1, 0.31] # either 0.11 or [0.05, 0.15, 0.08]  #Per-subtask thresholds (subtask 0, 1, 2):
+  min_subtask_steps: 2
+  # FK offset compensation mode when hardware cartesian_position is available:
+  #   "ema"      – exponential moving average (default, smooth)
+  #   "instant"  – raw single-step offset (fast, noisy)
+  #   "relative" – shift waypoints into FK frame instead of correcting pos
+  fk_correction_mode: "ema"
+  fk_ema_alpha: 0.1  # smoothing factor for ema mode (0=frozen, 1=instant)
+  camera_view: "world"
+  progress_tracker_url: "http://192.168.141.65:8766" #"http://10.102.245.84:8766"
+  vlm_pointer_url: "http://192.168.141.65:8766" # "http://10.102.245.84:8766"
+  tether_url: "http://192.168.141.104:8000"

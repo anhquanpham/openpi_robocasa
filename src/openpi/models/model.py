@@ -4,7 +4,7 @@ import dataclasses
 import enum
 import logging
 import pathlib
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 import augmax
 from flax import nnx
@@ -13,10 +13,14 @@ from flax import traverse_util
 import jax
 import jax.numpy as jnp
 import numpy as np
+import torch
 import orbax.checkpoint as ocp
+import safetensors
+import safetensors.torch
 
 from openpi.shared import image_tools
 import openpi.shared.array_typing as at
+import openpi.models_pytorch.pi0_pytorch as pi0_pytorch
 
 logger = logging.getLogger("openpi")
 
@@ -102,6 +106,25 @@ class Observation(Generic[ArrayT]):
     # Token loss mask (for FAST autoregressive model).
     token_loss_mask: at.Bool[ArrayT, "*b l"] | None = None
 
+    # Optional extra observation fields used by the PyTorch-guidance path.
+    cube: ArrayT | None = None
+    left_image: ArrayT | None = None
+    right_image: ArrayT | None = None
+    overhead_image: ArrayT | None = None
+    wrist_image: ArrayT | None = None
+    left_intrin: ArrayT | None = None
+    right_intrin: ArrayT | None = None
+    overhead_intrin: ArrayT | None = None
+    left_extrin: ArrayT | None = None
+    right_extrin: ArrayT | None = None
+    overhead_extrin: ArrayT | None = None
+    left_depth: ArrayT | None = None
+    right_depth: ArrayT | None = None
+    overhead_depth: ArrayT | None = None
+    joint_position: ArrayT | None = None
+    gripper_position: ArrayT | None = None
+    cartesian_position: ArrayT | None = None
+
     @classmethod
     def from_dict(cls, data: at.PyTree[ArrayT]) -> "Observation[ArrayT]":
         """This method defines the mapping between unstructured data (i.e., nested dict) to the structured Observation format."""
@@ -112,7 +135,7 @@ class Observation(Generic[ArrayT]):
         for key in data["image"]:
             if data["image"][key].dtype == np.uint8:
                 data["image"][key] = data["image"][key].astype(np.float32) / 255.0 * 2.0 - 1.0
-        return cls(
+        obs_kwargs = dict(
             images=data["image"],
             image_masks=data["image_mask"],
             state=data["state"],
@@ -120,7 +143,30 @@ class Observation(Generic[ArrayT]):
             tokenized_prompt_mask=data.get("tokenized_prompt_mask"),
             token_ar_mask=data.get("token_ar_mask"),
             token_loss_mask=data.get("token_loss_mask"),
+            cube=data.get("cube"),
+            left_image=data.get("left_image"),
+            right_image=data.get("right_image"),
+            overhead_image=data.get("overhead_image"),
+            wrist_image=data.get("wrist_image"),
+            left_intrin=data.get("left_intrin"),
+            right_intrin=data.get("right_intrin"),
+            overhead_intrin=data.get("overhead_intrin"),
+            left_extrin=data.get("left_extrin"),
+            right_extrin=data.get("right_extrin"),
+            overhead_extrin=data.get("overhead_extrin"),
+            left_depth=data.get("left_depth"),
+            right_depth=data.get("right_depth"),
+            overhead_depth=data.get("overhead_depth"),
+            joint_position=data.get("joint_position"),
+            gripper_position=data.get("gripper_position"),
+            cartesian_position=data.get("cartesian_position"),
         )
+        # PyTorch inference passes torch.Tensor; Observation fields are jaxtyped as JAX Array only.
+        has_torch = any(isinstance(x, torch.Tensor) for x in jax.tree_util.tree_leaves(obs_kwargs))
+        if has_torch:
+            with at.disable_typechecking():
+                return cls(**obs_kwargs)
+        return cls(**obs_kwargs)
 
     def to_dict(self) -> at.PyTree[ArrayT]:
         """Convert the Observation to a nested dict."""
@@ -233,6 +279,35 @@ class BaseModelConfig(abc.ABC):
         at.check_pytree_equality(expected=state.to_pure_dict(), got=params, check_shapes=True, check_dtypes=False)
         state.replace_by_pure_dict(params)
         return nnx.merge(graphdef, state)
+
+    def load_pytorch(
+        self,
+        train_config,
+        weight_path: str,
+        guidance_config: dict[str, Any] | None = None,
+        use_b200: bool = False,
+    ):
+        """Create a PyTorch model and load weights from a safetensors checkpoint."""
+        logger.info("Loading PyTorch model from %s", weight_path)
+        model = pi0_pytorch.PI0Pytorch(config=train_config.model, guidance_config=guidance_config, use_b200=use_b200)
+        state_dict = safetensors.torch.load_file(weight_path)
+        # JAX conversion omits some HF-only params (e.g. action expert lm_head); PI0 never uses expert lm_head logits.
+        embed_key = "paligemma_with_expert.paligemma.model.language_model.embed_tokens.weight"
+        lm_head_key = "paligemma_with_expert.paligemma.lm_head.weight"
+        if embed_key not in state_dict and lm_head_key in state_dict:
+            state_dict[embed_key] = state_dict[lm_head_key]
+        if lm_head_key not in state_dict and embed_key in state_dict:
+            state_dict[lm_head_key] = state_dict[embed_key]
+        missing, unexpected = model.load_state_dict(state_dict, strict=False)
+        if missing:
+            logger.warning("load_pytorch: missing keys (often unused in PI0): %s", missing[:20])
+            if len(missing) > 20:
+                logger.warning("... and %d more missing keys", len(missing) - 20)
+        if unexpected:
+            logger.warning("load_pytorch: unexpected keys: %s", unexpected[:20])
+            if len(unexpected) > 20:
+                logger.warning("... and %d more unexpected keys", len(unexpected) - 20)
+        return model
 
     @abc.abstractmethod
     def inputs_spec(self, *, batch_size: int = 1) -> tuple[Observation, Actions]:

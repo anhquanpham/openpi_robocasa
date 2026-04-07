@@ -1,0 +1,31 @@
+defaults:
+  - guidance: upper_drawer
+
+# Server settings
+port: 8765
+real_robot: false
+max_guide_length: 1.0
+clip_percentile: 95
+clip_kernel: 1 ## expanding the kernel
+freezing_zone_threshold: 0.1
+init_steps: 0
+use_freeze_zone: true
+
+gripper_threshold: 0.3
+
+# Checkpoint settings
+use_b200: false
+checkpoint_dir_b200: "/vast/projects/eeaton/vlongle/torchckpts/pi05_robocasa_pretrain_human300"
+checkpoint_dir_local: "/home/quanpham/PennPAL/rag/openpi_robocasa/checkpoints/checkpoints_hf/pi05_pretrain_human300/multitask_learning/75000"
+
+# State saving settings
+# Set to null to disable state saving, or provide a directory path to enable
+#save_states_base_dir: null
+# viz_viser: false
+
+# save_states_base_dir: "saved_states"
+# save_states_base_dir: "release_paper_states"
+# save_states_base_dir: null
+save_states_base_dir: "guided_states"
+viz_viser: true
+
