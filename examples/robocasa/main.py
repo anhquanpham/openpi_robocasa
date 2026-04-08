@@ -21,6 +21,26 @@ from robocasa.utils.dataset_registry_utils import get_task_horizon
 import gymnasium as gym
 from robocasa.utils.env_utils import convert_action
 
+from robocasa_cam_geometry import camera_K_and_extrinsic_c2w
+
+
+def _robocasa_arm_joint_position(robot) -> np.ndarray:
+    """7-DOF arm joint angles (radians) as a flat vector."""
+    qpos = robot.sim.data.qpos
+    parts = []
+    for addr in robot._ref_arm_joint_pos_indexes:
+        if isinstance(addr, slice):
+            parts.append(np.asarray(qpos[addr], dtype=np.float32).ravel())
+        else:
+            parts.append(np.asarray([qpos[int(addr)]], dtype=np.float32))
+    return np.concatenate(parts).astype(np.float32)
+
+
+def _robocasa_gripper_scalar(robot) -> np.ndarray:
+    g = robot.get_gripper_joint_positions(robot.arms[0]).astype(np.float32)
+    return np.array([float(np.mean(g))], dtype=np.float32)
+
+
 @dataclasses.dataclass
 class Args:
     #################################################################################################################
@@ -133,12 +153,51 @@ def eval_env(env_name, split, log_dir, num_trials, resize_size, replan_steps, ho
                 )
                 # state = np.ascontiguousarray(state)
                 # Finished executing previous action chunk -- compute new chunk
+                # Guidance (omniguide): same RGB as policy base for left; right + overhead from extra cams.
+                img_right = np.ascontiguousarray(obs["video.robot0_agentview_right"])
+                img_over = np.ascontiguousarray(obs["video.robot0_frontview"])
+                img_right = image_tools.convert_to_uint8(
+                    image_tools.resize_with_pad(img_right, resize_size, resize_size)
+                )
+                img_over = image_tools.convert_to_uint8(
+                    image_tools.resize_with_pad(img_over, resize_size, resize_size)
+                )
+
+                robot = env.env.robots[0]
+                sim = env.env.sim
+                native_h = env.camera_heights
+                native_w = env.camera_widths
+                K_l, ext_l = camera_K_and_extrinsic_c2w(
+                    sim, "robot0_agentview_left", native_h, native_w, resize_size, resize_size
+                )
+                K_r, ext_r = camera_K_and_extrinsic_c2w(
+                    sim, "robot0_agentview_right", native_h, native_w, resize_size, resize_size
+                )
+                K_o, ext_o = camera_K_and_extrinsic_c2w(
+                    sim, "robot0_frontview", native_h, native_w, resize_size, resize_size
+                )
+
+                jp = _robocasa_arm_joint_position(robot)
+                gp = _robocasa_gripper_scalar(robot)
+
                 # Prepare observations dict
                 element = {
                     "observation/image": img,
                     "observation/wrist_image": wrist_img,
                     "observation/state": state,
                     "prompt": task_lang,
+                    # Omniguide VGGT / guidance (aligned with DROID-style keys in policy.py)
+                    "observation/left_image": img,
+                    "observation/left_intrin": K_l,
+                    "observation/left_extrin": ext_l,
+                    "observation/right_image": img_right,
+                    "observation/right_intrin": K_r,
+                    "observation/right_extrin": ext_r,
+                    "observation/overhead_image": img_over,
+                    "observation/overhead_intrin": K_o,
+                    "observation/overhead_extrin": ext_o,
+                    "observation/joint_position": jp,
+                    "observation/gripper_position": gp,
                 }
 
                 # Query model to get action
