@@ -153,15 +153,12 @@ def eval_env(env_name, split, log_dir, num_trials, resize_size, replan_steps, ho
                 )
                 # state = np.ascontiguousarray(state)
                 # Finished executing previous action chunk -- compute new chunk
-                # Guidance (omniguide): same RGB as policy base for left; right + overhead from extra cams.
+                # Omniguide guidance keys: left = policy base; right = agentview_right; overhead = dummy (zeros).
                 img_right = np.ascontiguousarray(obs["video.robot0_agentview_right"])
-                img_over = np.ascontiguousarray(obs["video.robot0_frontview"])
                 img_right = image_tools.convert_to_uint8(
                     image_tools.resize_with_pad(img_right, resize_size, resize_size)
                 )
-                img_over = image_tools.convert_to_uint8(
-                    image_tools.resize_with_pad(img_over, resize_size, resize_size)
-                )
+                img_over = np.zeros((resize_size, resize_size, 3), dtype=np.uint8)
 
                 robot = env.env.robots[0]
                 sim = env.env.sim
@@ -173,9 +170,8 @@ def eval_env(env_name, split, log_dir, num_trials, resize_size, replan_steps, ho
                 K_r, ext_r = camera_K_and_extrinsic_c2w(
                     sim, "robot0_agentview_right", native_h, native_w, resize_size, resize_size
                 )
-                K_o, ext_o = camera_K_and_extrinsic_c2w(
-                    sim, "robot0_frontview", native_h, native_w, resize_size, resize_size
-                )
+                # No overhead camera: reuse left geometry so matrices stay well-conditioned.
+                K_o, ext_o = K_l.copy(), ext_l.copy()
 
                 jp = _robocasa_arm_joint_position(robot)
                 gp = _robocasa_gripper_scalar(robot)
@@ -186,7 +182,7 @@ def eval_env(env_name, split, log_dir, num_trials, resize_size, replan_steps, ho
                     "observation/wrist_image": wrist_img,
                     "observation/state": state,
                     "prompt": task_lang,
-                    # Omniguide VGGT / guidance (aligned with DROID-style keys in policy.py)
+                    # Omniguide guidance keys (policy.py); overhead RGB is dummy zeros.
                     "observation/left_image": img,
                     "observation/left_intrin": K_l,
                     "observation/left_extrin": ext_l,
