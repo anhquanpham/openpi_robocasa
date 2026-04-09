@@ -1,5 +1,6 @@
 import collections
 import dataclasses
+import fnmatch
 import logging
 import math
 import pathlib
@@ -54,6 +55,9 @@ class Args:
     split: str = "pretrain"
     num_trials: int = 50  # Number of rollouts per task
     task_set: list = None
+    # Optional env-name filters (applied after expanding TASK_SET_REGISTRY).
+    # Supports exact names or glob patterns (via fnmatch), e.g. "NavigateKitchen" or "Navigate*".
+    skip_envs: list[str] = dataclasses.field(default_factory=list)
 
     #################################################################################################################
     # Utils
@@ -79,6 +83,19 @@ def eval_main(args: Args) -> None:
     for task in args.task_set:
         env_names = TASK_SET_REGISTRY[task]
         all_env_names.extend(env_names)
+
+    if args.skip_envs:
+        def _is_skipped(env_name: str) -> bool:
+            return any(
+                (pattern == env_name) or fnmatch.fnmatch(env_name, pattern)
+                for pattern in args.skip_envs
+            )
+
+        before = len(all_env_names)
+        all_env_names = [n for n in all_env_names if not _is_skipped(n)]
+        after = len(all_env_names)
+        if after != before:
+            logging.info(f"Skipping {before - after} env(s) via --args.skip-envs")
 
     for env_name in all_env_names:
         # try:
