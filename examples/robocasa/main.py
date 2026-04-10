@@ -3,6 +3,7 @@ import dataclasses
 import logging
 import math
 import pathlib
+from typing import Optional
 import imageio
 from datetime import datetime
 import numpy as np
@@ -33,12 +34,15 @@ class Args:
 
     split: str = "pretrain"
     num_trials: int = 50  # Number of rollouts per task
-    task_set: list = None
+    task_set: Optional[list[str]] = None
+    # Env names to skip after expanding TASK_SET_REGISTRY.
+    # Example: `--args.skip-envs CloseBlenderLid NavigateKitchen`
+    skip_envs: list[str] = dataclasses.field(default_factory=list)
 
     #################################################################################################################
     # Utils
     #################################################################################################################
-    log_dir: str = None
+    log_dir: Optional[str] = None
 
     seed: int = 7  # Random Seed (for reproducibility)
 
@@ -55,10 +59,27 @@ def eval_main(args: Args) -> None:
     host = args.host
     port = args.port
 
+    if not args.task_set:
+        raise ValueError("`--args.task-set` must be provided (e.g. `--args.task-set atomic_seen`).")
+    if not args.log_dir:
+        raise ValueError("`--args.log-dir` must be provided.")
+
     all_env_names = []
     for task in args.task_set:
         env_names = TASK_SET_REGISTRY[task]
         all_env_names.extend(env_names)
+
+    # De-dupe while preserving order
+    seen = set()
+    all_env_names = [x for x in all_env_names if not (x in seen or seen.add(x))]
+
+    # Apply skips
+    if args.skip_envs:
+        skip = set(args.skip_envs)
+        before = len(all_env_names)
+        all_env_names = [x for x in all_env_names if x not in skip]
+        after = len(all_env_names)
+        logging.info(f"Skipping {before - after} env(s) via --args.skip-envs.")
 
     for env_name in all_env_names:
         # try:
